@@ -13,7 +13,7 @@
 | Dependencies | none (zero runtime + zero dev dependencies) |
 | Owner | Social Test Builder (Tech Lead CI/CD Engineer) |
 | Timezone | `Asia/Ho_Chi_Minh` (+07:00) |
-| Status | Steps 1–3 implemented; push performed by the Step-2 CI gate node |
+| Status | Steps 1–2 implemented & green locally; push (Step 3) delegated to the Git Releaser step after the CI gate passes |
 
 ---
 
@@ -26,7 +26,7 @@ It covers three execution steps:
 | --- | --- | --- | --- |
 | 1 | Repository bootstrap & scaffold | Social Test Builder | README, package.json, `src/health.js`, `test/health.test.js`, CI workflow, this SOP |
 | 2 | 0-token CI Gate | CI Gate Script node | `node --test` exit `0` + all 6 required files present & non-empty |
-| 3 | Commit & Git sync (push / PR) | CI Gate / sync node | Clean commit pushed to `main` (empty repo) or PR against `main` |
+| 3 | Commit & Git sync (push / PR) | Git Releaser node | Clean commit pushed to `main` (empty repo) or PR against `main` |
 
 In scope: the minimal Node.js health service, its unit tests, the GitHub Actions CI workflow,
 and the SOP documentation itself.
@@ -94,6 +94,21 @@ printf 'protocol=https\nhost=github.com\n\n' | git credential fill
 
 5. **Do not push in step 1.** The working tree is handed to the 0-token CI Gate node, which
    verifies first and only then allows the sync step.
+
+6. Optionally prove that write credentials work **without pushing**, using a dry-run that
+   contacts the remote but creates nothing:
+
+   ```bash
+   cd social-test
+   git push --dry-run origin HEAD:refs/heads/feature/requirement-1-20261204-1130
+   git push --dry-run origin HEAD:refs/heads/main
+   # Both must exit 0 and print:
+   #   * [new branch]      HEAD -> <branch>      (repository is still empty)
+   #   ! [rejected] ... non-fast-forward          (main already has history)
+   ```
+
+   A dry-run exit code of `0` confirms the HTTPS PAT has `Contents: write` on the bound repo.
+   It performs no Git write, so it is safe inside Step 1 / Step 2.
 
 ### 3.3 Public API contract (`src/health.js`)
 
@@ -223,6 +238,34 @@ Executed only after the Step-2 gate is green.
 The target remote is always <https://github.com/nhatnam201104/social-test.git>; `origin` must
 point there and must never be replaced with a fork or a mirror.
 
+### 5.1 Handoff contract (Step 1 → Step 2 → Step 3)
+
+| Handoff | Producer | Consumer | Guarantee |
+| --- | --- | --- | --- |
+| Working tree | Social Test Builder (Step 1) | CI Gate Script (Step 2) | Commit `80dda8e` on `feature/requirement-1-20261204-1130`, clean tree, 6 files, `node --test` exit `0` |
+| Green gate | CI Gate Script (Step 2) | Git Releaser (Step 3) | `node --test` exit `0`, `# fail 0`, all 6 files non-empty |
+| Push | Git Releaser (Step 3) | GitHub remote | Branch pushed; since the remote had **0 branches**, `main` is created from this tree |
+
+**Ownership rule:** Step 1 never pushes. The 0-token CI Gate never pushes. Only the Git Releaser
+step performs the write, and only after the gate is green. This keeps every credential-bearing
+operation in a single, auditable node.
+
+### 5.2 Verified state at handoff (2026-12-04, Asia/Ho_Chi_Minh)
+
+| Verification | Command | Result |
+| --- | --- | --- |
+| Remote identity | `git remote get-url origin` | `https://github.com/nhatnam201104/social-test.git` |
+| Remote branches | `git ls-remote --heads origin` | *(empty — 0 branches, repository is brand new)* |
+| Local branches | `git branch` | `main`, `feature/requirement-1-20261204-1130` (current) |
+| Working tree | `git status --short` | clean |
+| Unit tests | `node --test` | exit `0` — `# tests 13`, `# pass 13`, `# fail 0` |
+| Required files | non-empty loop (§4.2) | 6/6 `OK` |
+| Package contract | `node -p` (§6) | `social-test|module|node --test` |
+| External deps | `package.json` | no `dependencies`, no `devDependencies` |
+| Secrets in tree | regex scan | none (only a redacted example in this SOP) |
+| Write credential | `git push --dry-run origin HEAD:refs/heads/main` | exit `0` → `* [new branch]` (PAT has Contents: write; no push performed) |
+
+
 ---
 
 ## 6. Verification command reference
@@ -262,3 +305,4 @@ credentials, and never bypass a red gate.
 | Date (Asia/Ho_Chi_Minh) | Change | Author |
 | --- | --- | --- |
 | 2026-12-04 11:30 +07:00 | Initial SOP: bootstrap, 0-token CI gate and Git sync for `nhatnam201104/social-test` | Social Test Builder |
+| 2026-12-04 11:42 +07:00 | Clarified node ownership (Git Releaser performs the push, not the gate); added §3.2.6 credential dry-run, §5.1 handoff contract and §5.2 verified handoff state | Social Test Builder |
