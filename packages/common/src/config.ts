@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { formatIssuePath } from './errors.js';
+
 export interface ConfigIssue {
   path: string;
   message: string;
@@ -28,14 +30,14 @@ export const baseServiceConfigSchema = z.object({
 
 export type BaseServiceConfig = z.infer<typeof baseServiceConfigSchema>;
 
-export function loadConfig<TSchema extends z.ZodTypeAny>(
+export function loadConfig<TSchema extends z.ZodType>(
   schema: TSchema,
   env: Record<string, string | undefined> = process.env,
 ): z.infer<TSchema> {
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
     const issues: ConfigIssue[] = parsed.error.issues.map((issue) => ({
-      path: issue.path.length > 0 ? issue.path.join('.') : '<root>',
+      path: issue.path.length > 0 ? formatIssuePath(issue.path) : '<root>',
       message: issue.message,
     }));
     throw new ConfigError(issues);
