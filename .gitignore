@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build & test outputs
+dist/
+dist-test/
+coverage/
+*.tsbuildinfo
+
+# Local environment & secret material (NEVER commit real secrets)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.crt
+*.secret
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

@@ -1,0 +1,64 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: social-test-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-social_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_admin_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+      AUTH_DB_NAME: ${AUTH_DB_NAME:-auth_db}
+      AUTH_DB_USER: ${AUTH_DB_USER:-auth_svc}
+      AUTH_DB_PASSWORD: ${AUTH_DB_PASSWORD:-local_dev_auth_pass}
+      GRAPH_DB_NAME: ${GRAPH_DB_NAME:-graph_db}
+      GRAPH_DB_USER: ${GRAPH_DB_USER:-graph_svc}
+      GRAPH_DB_PASSWORD: ${GRAPH_DB_PASSWORD:-local_dev_graph_pass}
+      POST_DB_NAME: ${POST_DB_NAME:-post_db}
+      POST_DB_USER: ${POST_DB_USER:-post_svc}
+      POST_DB_PASSWORD: ${POST_DB_PASSWORD:-local_dev_post_pass}
+      INTERACT_DB_NAME: ${INTERACT_DB_NAME:-interact_db}
+      INTERACT_DB_USER: ${INTERACT_DB_USER:-interact_svc}
+      INTERACT_DB_PASSWORD: ${INTERACT_DB_PASSWORD:-local_dev_interact_pass}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./postgres/init-dbs.sh:/docker-entrypoint-initdb.d/01-init-dbs.sh:ro
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-social_admin} -d ${POSTGRES_DB:-postgres} && psql -U ${POSTGRES_USER:-social_admin} -d ${AUTH_DB_NAME:-auth_db} -c 'SELECT 1' >/dev/null 2>&1",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
+    networks:
+      - social_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: social-test-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 3s
+    networks:
+      - social_net
+
+volumes:
+  postgres_data:
+  redis_data:
+
+networks:
+  social_net:
+    driver: bridge
