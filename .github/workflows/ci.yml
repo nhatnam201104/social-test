@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit tests (node --test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['20.x', '22.x']
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Show toolchain versions
+        run: |
+          node --version
+          npm --version
+
+      - name: Verify required scaffold files exist and are non-empty
+        run: |
+          set -eu
+          for f in README.md package.json src/health.js test/health.test.js .github/workflows/ci.yml sops/social-test-cicd-sop.md; do
+            if [ ! -s "$f" ]; then
+              echo "::error file=$f::Required file is missing or empty"
+              exit 1
+            fi
+            echo "OK $f"
+          done
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Health service smoke check
+        if: matrix.node-version == '22.x'
+        run: |
+          node --input-type=module -e "
+            import { getHealthStatus, formatPostSummary } from './src/health.js';
+            const health = getHealthStatus();
+            if (health.service !== 'social-test' || health.status !== 'ok') {
+              console.error('unexpected health payload', health);
+              process.exit(1);
+            }
+            console.log(JSON.stringify(health));
+            console.log(formatPostSummary('Hello world', 'Alice'));
+          "

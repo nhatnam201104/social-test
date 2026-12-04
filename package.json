@@ -1,0 +1,24 @@
+{
+  "name": "social-test",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Minimal Node.js health service used to bootstrap the social-test CI/CD pipeline and SOP.",
+  "type": "module",
+  "main": "src/health.js",
+  "exports": {
+    ".": "./src/health.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "social-test",
+    "ci-cd",
+    "sop",
+    "health-check"
+  ],
+  "license": "UNLICENSED"
+}
