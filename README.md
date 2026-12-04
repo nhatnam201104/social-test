@@ -60,3 +60,58 @@ for the bound repository <https://github.com/nhatnam201104/social-test.git>.
 ## License
 
 UNLICENSED — internal MSW Team Server project.
+
+---
+
+## Monorepo & Local Development (Microservices Foundation)
+
+This repository is organized as an `npm workspaces` monorepo (`packages/*`, `services/*`) while
+preserving the zero-dependency root health baseline above.
+
+### Workspace Layout
+
+- `packages/common` (`@social/common`) — shared structured logger (`pino` with automatic redaction),
+  standardized `AppError` / HTTP error envelope, liveness & readiness healthcheck helpers, and
+  Zod-based configuration loader.
+- `services/` — microservices added incrementally from Phase 1 onward.
+- `infra/docker-compose.yml` — local PostgreSQL 16 (Database-per-Service: `auth_db`, `graph_db`,
+  `post_db`, `interact_db` with isolated roles via `infra/postgres/init-dbs.sh`) and Redis 7.
+- `.github/workflows/ci-workspaces.yml` — runs `lint`, `typecheck`, `build`, `test:all`,
+  Docker Compose config validation, and `gitleaks` secret scanning on every push & PR.
+
+### Local Setup
+
+1. Copy the placeholder environment file (never commit `.env`):
+
+   ```bash
+   cp .env.example .env
+   ```
+
+2. Install dependencies and verify all workspaces:
+
+   ```bash
+   npm install
+   npm run lint
+   npm run typecheck
+   npm run build
+   npm run test:all
+   ```
+
+3. Start local PostgreSQL & Redis (and wait until healthy):
+
+   ```bash
+   npm run docker:up
+   ```
+
+4. Stop local infrastructure (add `:reset` to wipe volumes):
+
+   ```bash
+   npm run docker:down
+   ```
+
+5. Run local secret scan with `gitleaks` via Docker (no license required):
+
+   ```bash
+   docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.2 detect --source=/repo --verbose --redact
+   ```
+
