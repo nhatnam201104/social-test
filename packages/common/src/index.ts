@@ -40,3 +40,26 @@ export {
   type BaseServiceConfig,
   type ConfigIssue,
 } from './config.js';
+
+export {
+  REQUEST_ID_HEADER,
+  REQUEST_ID_PATTERN,
+  createRequestLogger,
+  isValidRequestId,
+  resolveRequestId,
+  type IncomingHeaders,
+} from './request-id.js';
+
+export {
+  DEFAULT_PAGE_LIMIT,
+  MAX_PAGE_LIMIT,
+  buildPaginatedResponse,
+  cursorPaginationQuerySchema,
+  cursorPayloadSchema,
+  decodeCursor,
+  encodeCursor,
+  type CursorPaginationQuery,
+  type CursorPayload,
+  type PageInfo,
+  type PaginatedResponse,
+} from './pagination.js';
