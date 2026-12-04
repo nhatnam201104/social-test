@@ -242,7 +242,7 @@ point there and must never be replaced with a fork or a mirror.
 
 | Handoff | Producer | Consumer | Guarantee |
 | --- | --- | --- | --- |
-| Working tree | Social Test Builder (Step 1) | CI Gate Script (Step 2) | Commit `80dda8e` on `feature/requirement-1-20261204-1130`, clean tree, 6 files, `node --test` exit `0` |
+| Working tree | Social Test Builder (Step 1) | CI Gate Script (Step 2) | Commit `b7dbaf9` (scaffold `80dda8e`) on `feature/requirement-1-20261204-1130`, clean tree, 6 files, `node --test` exit `0` |
 | Green gate | CI Gate Script (Step 2) | Git Releaser (Step 3) | `node --test` exit `0`, `# fail 0`, all 6 files non-empty |
 | Push | Git Releaser (Step 3) | GitHub remote | Branch pushed; since the remote had **0 branches**, `main` is created from this tree |
 
