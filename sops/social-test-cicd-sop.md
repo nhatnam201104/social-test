@@ -13,7 +13,7 @@
 | Dependencies | none (zero runtime + zero dev dependencies) |
 | Owner | Social Test Builder (Tech Lead CI/CD Engineer) |
 | Timezone | `Asia/Ho_Chi_Minh` (+07:00) |
-| Status | Steps 1–2 implemented & green locally; push (Step 3) delegated to the Git Releaser step after the CI gate passes |
+| Status | Steps 1–3 complete: scaffold green locally, 0-token CI gate green, `main` pushed and CI green on GitHub |
 
 ---
 
@@ -244,7 +244,7 @@ point there and must never be replaced with a fork or a mirror.
 | --- | --- | --- | --- |
 | Working tree | Social Test Builder (Step 1) | CI Gate Script (Step 2) | Branch `feature/requirement-1-20261204-1130` (baseline `main` @ `a7e9516`, scaffold commit `80dda8e`), clean tree, 6 files, `node --test` exit `0` |
 | Green gate | CI Gate Script (Step 2) | Git Releaser (Step 3) | `node --test` exit `0`, `# fail 0`, all 6 files non-empty |
-| Push | Git Releaser (Step 3) | GitHub remote | Branch pushed; since the remote had **0 branches**, `main` is created from this tree |
+| Push | Git Releaser (Step 3) | GitHub remote | Pushed: remote went from **0 branches** to `main` @ the verified tree (see §5.3) |
 
 **Ownership rule:** Step 1 never pushes. The 0-token CI Gate never pushes. Only the Git Releaser
 step performs the write, and only after the gate is green. This keeps every credential-bearing
@@ -256,14 +256,35 @@ operation in a single, auditable node.
 | --- | --- | --- |
 | Remote identity | `git remote get-url origin` | `https://github.com/nhatnam201104/social-test.git` |
 | Remote branches | `git ls-remote --heads origin` | *(empty — 0 branches, repository is brand new)* |
-| Local branches | `git branch` | `main`, `feature/requirement-1-20261204-1130` (current) |
+| Local branches | `git branch` | `main`, `feature/requirement-1-20261204-1130` |
 | Working tree | `git status --short` | clean |
 | Unit tests | `node --test` | exit `0` — `# tests 13`, `# pass 13`, `# fail 0` |
 | Required files | non-empty loop (§4.2) | 6/6 `OK` |
 | Package contract | `node -p` (§6) | `social-test|module|node --test` |
 | External deps | `package.json` | no `dependencies`, no `devDependencies` |
 | Secrets in tree | regex scan | none (only a redacted example in this SOP) |
-| Write credential | `git push --dry-run origin HEAD:refs/heads/main` | exit `0` → `* [new branch]` (PAT has Contents: write; no push performed) |
+| Write credential | `git push --dry-run origin HEAD:refs/heads/main` | exit `0` → `* [new branch]` (PAT has `Contents: write`) |
+
+### 5.3 Release result (Step 3 executed, 2026-12-04, Asia/Ho_Chi_Minh)
+
+Because Step 2.1 showed **0 remote branches**, the empty-repository path of §5 step 3 was taken:
+local `main` was fast-forwarded onto the verified work branch and pushed directly.
+
+| Verification | Command | Result |
+| --- | --- | --- |
+| Push | `git push -u origin main` | exit `0` — `* [new branch] main -> main` |
+| Remote branches | `git ls-remote --heads origin` | `refs/heads/main` only |
+| Remote head | `git ls-remote --heads origin main` | matches local `HEAD` |
+| Working tree | `git status` | `nothing to commit, working tree clean` |
+| Upstream tracking | `git status -sb` | `## main...origin/main` (in sync) |
+| Required files on GitHub | Contents API `GET /repos/nhatnam201104/social-test/contents/<path>?ref=main` | HTTP `200` for all 6 paths, byte sizes identical to local |
+| CI on the released SHA | GitHub Actions → **CI** workflow | `completed / success`; both `Unit tests (node --test) (20.x)` and `(22.x)` legs green |
+
+The released tree is the commit that the **CI** workflow run `47268898362`
+(<https://github.com/nhatnam201104/social-test/actions/runs/47268898362>) executed against.
+That run ID — not a hard-coded SHA — is the stable release identifier, because later
+documentation-only commits legitimately move the head of `main`. Resolve the current head with
+`git -C social-test rev-parse HEAD` instead of pinning a SHA in this document.
 
 
 ---
@@ -273,7 +294,7 @@ operation in a single, auditable node.
 | Check | Command | Expected |
 | --- | --- | --- |
 | Remote identity | `git -C social-test remote get-url origin` | `https://github.com/nhatnam201104/social-test.git` |
-| Current branch | `git -C social-test rev-parse --abbrev-ref HEAD` | `feature/requirement-1-20261204-1130` |
+| Current branch | `git -C social-test rev-parse --abbrev-ref HEAD` | `main` (post-release; work branch `feature/requirement-1-20261204-1130` before the push) |
 | Working tree | `git -C social-test status --short` | clean after commit |
 | Tests | `cd social-test && node --test` | exit `0`, `# fail 0` |
 | Required files | loop from section 4.2 | six `OK` lines |
@@ -306,3 +327,4 @@ credentials, and never bypass a red gate.
 | --- | --- | --- |
 | 2026-12-04 11:30 +07:00 | Initial SOP: bootstrap, 0-token CI gate and Git sync for `nhatnam201104/social-test` | Social Test Builder |
 | 2026-12-04 11:42 +07:00 | Clarified node ownership (Git Releaser performs the push, not the gate); added §3.2.6 credential dry-run, §5.1 handoff contract and §5.2 verified handoff state | Social Test Builder |
+| 2026-12-04 11:46 +07:00 | Step 3 executed: `main` pushed to GitHub, all 6 files verified live via the Contents API, CI run `47268898362` green on Node 20.x + 22.x; added §5.3 release result and updated status | Git Releaser |
