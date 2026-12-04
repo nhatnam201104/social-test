@@ -115,3 +115,25 @@ preserving the zero-dependency root health baseline above.
    docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.24.2 detect --source=/repo --verbose --redact
    ```
 
+## Verify the Foundation
+
+Đợt 0 (monorepo foundation) ships a single local gate that re-runs the foundation Finish
+Conditions and exits non-zero on the first red step. Use it before opening a PR:
+
+```bash
+bash scripts/verify-foundation.sh     # or: npm run verify:foundation
+docker compose -f infra/docker-compose.yml config -q
+```
+
+The script covers `npm ci` → `lint` → `typecheck` → `build` → `test:all`, the Docker Compose
+config/runtime proof, the repository invariants (frozen foundation files, append-only docs,
+scope guards) and `gitleaks`. Steps that cannot run locally (no Docker daemon, no `gitleaks`)
+are reported as `SKIP` — the corresponding GitHub Actions jobs are authoritative for those.
+
+Reference documents:
+
+- [`docs/plan/phase-1-plan.md`](docs/plan/phase-1-plan.md) — the approved 8-đợt master plan
+  (services & ports, database-per-service, the five locked decisions, technical debt).
+- [`sops/social-test-delivery-sop.md`](sops/social-test-delivery-sop.md) — the 6-step delivery
+  SOP (Plan → Duyệt → Implement → Gate 0-token → PR/Merge → Xác nhận) with the forbidden zone
+  and the Release Manager merge gate.

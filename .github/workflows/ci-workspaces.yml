@@ -85,3 +85,62 @@ jobs:
           set -eu
           /tmp/gitleaks detect --source . --verbose --redact
           /tmp/gitleaks detect --source . --no-git --verbose --redact
+
+  compose-runtime:
+    name: Compose Runtime (PostgreSQL + Redis)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Show Docker Compose version
+        run: docker compose version
+
+      - name: Validate compose file
+        run: docker compose -f infra/docker-compose.yml config --quiet
+
+      - name: Start PostgreSQL and Redis and wait for healthy
+        run: docker compose -f infra/docker-compose.yml up -d --wait
+
+      - name: Assert both containers report healthy
+        run: |
+          set -eu
+          for c in social-test-postgres social-test-redis; do
+            status="$(docker inspect -f '{{.State.Health.Status}}' "$c")"
+            echo "$c health=$status"
+            [ "$status" = "healthy" ]
+          done
+
+      - name: Assert PostgreSQL exposes the four service databases
+        run: |
+          set -eu
+          dbs="$(docker compose -f infra/docker-compose.yml exec -T postgres \
+            sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT datname FROM pg_database"')"
+          echo "$dbs"
+          for db in auth_db graph_db post_db interact_db; do
+            case "$dbs" in
+              *"$db"*) echo "OK $db" ;;
+              *) echo "::error::missing database $db"; exit 1 ;;
+            esac
+          done
+
+      - name: Assert Redis is reachable
+        run: |
+          set -eu
+          [ "$(docker compose -f infra/docker-compose.yml exec -T redis redis-cli ping)" = "PONG" ]
+
+      - name: Dump compose logs on failure
+        if: failure()
+        run: docker compose -f infra/docker-compose.yml logs --no-color --tail 200 || true
+
+      - name: Tear down and assert nothing is left behind
+        if: always()
+        run: |
+          set -eu
+          docker compose -f infra/docker-compose.yml down -v
+          [ -z "$(docker compose -f infra/docker-compose.yml ps -a -q)" ]
+          leftover="$(docker volume ls -q --filter label=com.docker.compose.project=infra || true)"
+          if [ -n "$leftover" ]; then echo "::error::leftover volumes: $leftover"; exit 1; fi
+          echo "compose runtime teardown clean"

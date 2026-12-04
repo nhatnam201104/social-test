@@ -17,6 +17,7 @@
   ],
   "scripts": {
     "test": "node --test",
+    "verify:foundation": "bash scripts/verify-foundation.sh",
     "lint": "eslint --no-error-on-unmatched-pattern packages services",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "build": "npm run build --workspaces --if-present",
