@@ -75,6 +75,19 @@ export const rateLimited = (message = 'Too many requests'): AppError =>
 export const serviceUnavailable = (message = 'Service temporarily unavailable'): AppError =>
   new AppError({ code: ErrorCode.SERVICE_UNAVAILABLE, statusCode: 503, message });
 
+/**
+ * Render a Zod issue path as a dot-separated string.
+ *
+ * Zod v4 widened `issue.path` from `(string | number)[]` to `PropertyKey[]`, so a segment may now be
+ * a `symbol`. Calling `Array.prototype.join` directly on such a path throws
+ * `TypeError: Cannot convert a Symbol value to a string`, which would turn a 400 validation response
+ * into a 500. Converting every segment with `String()` keeps the existing contract for the
+ * `ErrorDetail.field` shape (`['tags', 1]` still renders as `tags.1`) while never throwing.
+ */
+export function formatIssuePath(path: readonly PropertyKey[]): string {
+  return path.map((segment) => String(segment)).join('.');
+}
+
 export function formatErrorResponse(
   err: unknown,
   requestId?: string,
@@ -95,7 +108,7 @@ export function formatErrorResponse(
 
   if (err instanceof ZodError) {
     const details: ErrorDetail[] = err.issues.map((issue) => ({
-      ...(issue.path.length > 0 ? { field: issue.path.join('.') } : {}),
+      ...(issue.path.length > 0 ? { field: formatIssuePath(issue.path) } : {}),
       message: issue.message,
     }));
     return {
