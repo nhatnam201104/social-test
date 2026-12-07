@@ -90,6 +90,36 @@ describe('@social/service-kit request-id', () => {
     await server.dispose();
   });
 
+  it('writes exactly one request-completion log line per request (no duplicate, no header dump)', async () => {
+    const server = buildTestServer();
+    server.app.get('/echo', async () => ({ ok: true }));
+    await server.app.ready();
+
+    server.logs.entries();
+    const before = server.logs.entries().length;
+
+    await server.app.inject({
+      method: 'GET',
+      url: '/echo',
+      headers: { [REQUEST_ID_HEADER]: 'single-line-id', authorization: 'Bearer leak-me-not' },
+    });
+
+    const produced = server.logs.entries().slice(before);
+    const completions = produced.filter((entry) => entry.msg === 'request completed');
+    assert.equal(completions.length, 1, 'exactly one completion line per request');
+    assert.equal(completions[0]?.requestId, 'single-line-id');
+
+    // The toolkit logs method/url/status only — Fastify's raw `req`/`res` serialisers (which would
+    // copy every header into the log) must be disabled.
+    for (const entry of produced) {
+      assert.equal('req' in entry, false, 'raw request serialiser must not be logged');
+      assert.equal('res' in entry, false, 'raw response serialiser must not be logged');
+    }
+    assert.equal(JSON.stringify(produced).includes('leak-me-not'), false);
+
+    await server.dispose();
+  });
+
   it('exposes the id to handlers and to the ErrorEnvelope requestId field', async () => {
     const server = buildTestServer();
     server.app.get('/echo-request-id', async (request) => ({ requestId: request.requestId }));

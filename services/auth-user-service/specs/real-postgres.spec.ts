@@ -8,6 +8,9 @@ import { SCRYPT_N, hashPassword, verifyPassword } from '../src/domain/password.j
 import { defaultMigrationsDirectory, loadMigrations, runMigrations } from '../src/db/migrate.js';
 import type { Database, QueryResultLike } from '../src/db/pool.js';
 import { createPgDatabase } from '../src/db/pool.js';
+import { TokenService } from '../src/domain/tokens.js';
+import { createAuthService } from '../src/services/auth-service.js';
+import { testConfig } from './support/app.js';
 
 /**
  * Opt-in proof against a REAL PostgreSQL 16 (the engine used by `infra/docker-compose.yml`).
@@ -211,6 +214,49 @@ describe('auth-user-service real PostgreSQL proof (opt-in)', () => {
       );
       assert.equal(family.rows.length, 2);
       assert.ok(family.rows.every((row) => row.revoked_at !== null));
+    });
+  });
+
+  it('rolls the account back when the first session cannot be issued on PostgreSQL 16', { skip }, async () => {
+    await withSchemaScopedDatabase(async (db) => {
+      await runMigrations(db, await loadMigrations(defaultMigrationsDirectory()), { advisoryLock: false });
+
+      const tokens = new TokenService({ config: testConfig() });
+      let remaining = 1;
+
+      // Fail exactly the refresh-token insert of the registration, then behave normally.
+      const flaky: Database = {
+        query: (sql, params) => db.query(sql, params),
+        withTransaction: (fn) =>
+          db.withTransaction((tx) =>
+            fn({
+              query: async (sql, params) => {
+                if (remaining > 0 && /INSERT INTO refresh_tokens/i.test(sql)) {
+                  remaining -= 1;
+                  throw new Error('simulated refresh_tokens failure');
+                }
+                return tx.query(sql, params);
+              },
+            }),
+          ),
+        ping: () => db.ping(),
+        close: () => db.close(),
+      };
+
+      const flakyAuth = createAuthService({ db: flaky, tokens });
+      const body = { email: 'atomic@example.com', username: 'atomic', password: 'atomic-password-value' };
+      await assert.rejects(async () => flakyAuth.register(body), /simulated refresh_tokens failure/);
+
+      const afterFailure = await db.query<{ count: string }>('SELECT count(*) AS count FROM users');
+      assert.equal(Number(afterFailure.rows[0]?.count), 0, 'ROLLBACK must remove the half-created account');
+
+      // The retry must succeed instead of hitting a unique violation on the orphaned row.
+      const healthy = createAuthService({ db, tokens });
+      const session = await healthy.register(body);
+      assert.equal(session.user.email, 'atomic@example.com');
+
+      const afterRetry = await db.query<{ count: string }>('SELECT count(*) AS count FROM users');
+      assert.equal(Number(afterRetry.rows[0]?.count), 1);
     });
   });
 

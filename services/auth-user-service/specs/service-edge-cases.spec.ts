@@ -6,6 +6,7 @@ import { TOKEN_SCOPE, TokenService, hashToken } from '../src/domain/tokens.js';
 import { createRefreshTokenRepository } from '../src/repositories/refresh-token-repository.js';
 import { createUserRepository } from '../src/repositories/user-repository.js';
 import { createAuthService } from '../src/services/auth-service.js';
+import type { Database } from '../src/db/pool.js';
 import { TEST_ACCESS_SECRET, TEST_REFRESH_SECRET, testConfig } from './support/app.js';
 import { createMigratedTestDatabase } from './support/database.js';
 
@@ -143,5 +144,111 @@ describe('auth-user-service service-layer edge cases', () => {
     const claims = await tokens.verify(access.token, TOKEN_SCOPE.access);
     assert.equal(claims.scope, 'access');
     assert.notEqual(TEST_ACCESS_SECRET, TEST_REFRESH_SECRET);
+  });
+});
+
+/**
+ * Registration atomicity: the `users` row and its first refresh token must be written inside ONE
+ * transaction. A half-applied registration is worse than a plain failure — the email/username
+ * becomes permanently unusable because the account exists but no session was ever returned to the
+ * caller.
+ *
+ * pg-mem 3.0.14 silently ignores `ROLLBACK`, so rollback cannot be observed semantically in this
+ * harness. The invariant asserted here is therefore the thing that actually guarantees it: both
+ * inserts are issued through the *same* transactional handle. `real-postgres.spec.ts` proves the
+ * same behaviour end-to-end against PostgreSQL 16, where `ROLLBACK` is real.
+ */
+interface TxRecord {
+  transactionId: number;
+  sql: string;
+}
+
+function recordingDatabase(db: Database): { database: Database; records: TxRecord[] } {
+  const records: TxRecord[] = [];
+  let nextTransactionId = 0;
+
+  const wrap = (tx: { query: Database['query'] }, transactionId: number): { query: Database['query'] } => ({
+    query: (sql, params) => {
+      records.push({ transactionId, sql });
+      return tx.query(sql, params);
+    },
+  });
+
+  const database: Database = {
+    query: async (sql, params) => {
+      records.push({ transactionId: -1, sql });
+      return db.query(sql, params);
+    },
+    withTransaction: (fn) => {
+      const transactionId = (nextTransactionId += 1);
+      return db.withTransaction((tx) => fn(wrap(tx, transactionId)));
+    },
+    ping: () => db.ping(),
+    close: () => db.close(),
+  };
+
+  return { database, records };
+}
+
+describe('auth-user-service registration atomicity', () => {
+  it('inserts the account and its first refresh token in the same transaction', async () => {
+    const { db } = await createMigratedTestDatabase();
+    const recorder = recordingDatabase(db);
+    const tokens = new TokenService({ config: testConfig() });
+
+    const auth = createAuthService({ db: recorder.database, tokens });
+    await auth.register({ email: 'atomic@example.com', username: 'atomic', password: 'atomic-password-value' });
+
+    const userInsert = recorder.records.find((record) => /INSERT INTO users/i.test(record.sql));
+    const tokenInsert = recorder.records.find((record) => /INSERT INTO refresh_tokens/i.test(record.sql));
+
+    assert.ok(userInsert, 'registration must insert the user');
+    assert.ok(tokenInsert, 'registration must insert the first refresh token');
+    assert.notEqual(userInsert.transactionId, -1, 'the user insert must run inside a transaction');
+    assert.equal(
+      userInsert.transactionId,
+      tokenInsert.transactionId,
+      'the account and its first session must share one transaction (no half-registered account)',
+    );
+
+    await db.close();
+  });
+
+  it('does not leave a second transaction open when the session write fails', async () => {
+    const { db } = await createMigratedTestDatabase();
+    const recorder = recordingDatabase(db);
+    const tokens = new TokenService({ config: testConfig() });
+
+    let remaining = 1;
+    const failing: Database = {
+      ...recorder.database,
+      query: (sql, params) => recorder.database.query(sql, params),
+      withTransaction: (fn) =>
+        recorder.database.withTransaction(async (tx) => {
+          return fn({
+            query: async (sql, params) => {
+              if (remaining > 0 && /INSERT INTO refresh_tokens/i.test(sql)) {
+                remaining -= 1;
+                throw new Error('simulated refresh_tokens failure');
+              }
+              return tx.query(sql, params);
+            },
+          });
+        }),
+    };
+
+    const auth = createAuthService({ db: failing, tokens });
+    await assert.rejects(
+      async () =>
+        auth.register({ email: 'rollback@example.com', username: 'rollback', password: 'rollback-password-value' }),
+      /simulated refresh_tokens failure/,
+    );
+
+    // The failure is reported from inside the transaction that also wrote the user row, which is
+    // exactly what makes PostgreSQL roll the account back (proved in real-postgres.spec.ts).
+    const transactions = new Set(recorder.records.map((record) => record.transactionId));
+    assert.deepEqual([...transactions], [1], 'registration must use exactly one transaction');
+
+    await db.close();
   });
 });

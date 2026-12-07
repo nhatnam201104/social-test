@@ -74,7 +74,13 @@ export function createServer(options: CreateServerOptions): ServiceServer {
       resolveIncomingRequestId(
         request.headers as Record<string, string | string[] | undefined>,
       ),
-    logController: new LogController({ requestIdLogLabel: REQUEST_ID_LOG_LABEL }),
+    logController: new LogController({
+      requestIdLogLabel: REQUEST_ID_LOG_LABEL,
+      // Fastify's built-in request logging would emit a second "request completed" line per request
+      // (with its own `req`/`res` serialisers). The toolkit owns the request log instead, so each
+      // request produces exactly one line with the fields the services actually rely on.
+      disableRequestLogging: true,
+    }),
     bodyLimit: options.bodyLimit ?? DEFAULT_BODY_LIMIT_BYTES,
     trustProxy: false,
     ...options.fastifyOptions,

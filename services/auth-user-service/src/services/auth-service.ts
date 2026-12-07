@@ -103,9 +103,16 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
     async register(body) {
       const passwordHash = await hashPassword(body.password);
 
-      const created = await db.withTransaction(async (tx) => {
+      // The account and its first session are created in ONE transaction: if issuing the refresh
+      // token fails, the user row must roll back too. Otherwise the client sees a 500 while the
+      // email/username is already taken, and the account can never be re-registered or logged into
+      // (no session, no password confirmation path).
+      return db.withTransaction(async (tx) => {
+        const { users } = repositories(tx);
+
+        let created;
         try {
-          return await repositories(tx).users.create({
+          created = await users.create({
             email: body.email,
             username: body.username,
             passwordHash,
@@ -117,9 +124,9 @@ export function createAuthService(deps: AuthServiceDeps): AuthService {
           }
           throw error;
         }
-      });
 
-      return db.withTransaction(async (tx) => (await issueSession(tx, created, randomUUID())).response);
+        return (await issueSession(tx, created, randomUUID())).response;
+      });
     },
 
     async login(body) {

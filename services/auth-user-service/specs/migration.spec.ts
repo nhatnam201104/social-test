@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Writable } from 'node:stream';
 
+import { buildApp } from '../src/app.js';
+import type { Database } from '../src/db/pool.js';
 import { defaultMigrationsDirectory, loadMigrations, runMigrations, splitSqlStatements } from '../src/db/migrate.js';
+import { testConfig } from './support/app.js';
 import { createMigratedTestDatabase, createTestDatabase } from './support/database.js';
 
 describe('auth-user-service migrations', () => {
@@ -89,8 +93,47 @@ describe('auth-user-service migrations', () => {
     assert.equal(statements.some((statement) => statement.startsWith('--')), false);
   });
 
-  it('enforces the invariants the auth flow depends on', async () => {
-    const { db } = await createMigratedTestDatabase();
+  it('honours RUN_MIGRATIONS_ON_BOOT when building the app (default: migrate on boot)', async () => {
+    const migrationsDirectory = defaultMigrationsDirectory();
+
+    // Default (`RUN_MIGRATIONS_ON_BOOT` absent ⇒ true): booting creates the schema by itself, which
+    // is what `npm run dev:auth` documents. Before the flag was wired up the app silently skipped
+    // this and every request failed with "relation users does not exist".
+    const booted = await createTestDatabase();
+    const enabled = await buildApp({
+      config: testConfig({ RUN_MIGRATIONS_ON_BOOT: true }),
+      db: booted as unknown as Database,
+      migrationsDirectory,
+      loggerDestination: new Writable({ write: (_c, _e, cb) => cb() }),
+    });
+    await enabled.app.ready();
+    assert.equal(await booted.countRows('schema_migrations'), 1, 'boot must apply the pending migration');
+    await enabled.app.close();
+
+    // `false` ⇒ the app must not touch the schema.
+    const skipped = await createTestDatabase();
+    const disabled = await buildApp({
+      config: testConfig({ RUN_MIGRATIONS_ON_BOOT: false }),
+      db: skipped as unknown as Database,
+      migrationsDirectory,
+      loggerDestination: new Writable({ write: (_c, _e, cb) => cb() }),
+    });
+    await disabled.app.ready();
+    const tables = await skipped.query<{ table_name: string }>(
+      "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
+    );
+    assert.equal(
+      tables.rows.some((row) => row.table_name === 'users'),
+      false,
+      'RUN_MIGRATIONS_ON_BOOT=false must leave the schema untouched',
+    );
+    await disabled.app.close();
+
+    await booted.close();
+    await skipped.close();
+  });
+
+  it('enforces the invariants the auth flow depends on', async () => {    const { db } = await createMigratedTestDatabase();
 
     await db.query(
       `INSERT INTO users (id, email, username, password_hash)

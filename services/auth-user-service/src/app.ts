@@ -25,7 +25,13 @@ export interface BuildAppOptions {
   config: AuthServiceConfig;
   /** Override the database handle (tests inject a pg-mem adapter). */
   db?: Database;
-  /** Skip the boot-time migration run (tests migrate explicitly to assert idempotency). */
+  /**
+   * Force the boot-time migration run on or off.
+   *
+   * When omitted, `RUN_MIGRATIONS_ON_BOOT` from the loaded config decides (documented default:
+   * `true`, so `npm run dev:auth` brings an empty `auth_db` up to date). Tests pass `true` here
+   * because they migrate explicitly to assert idempotency.
+   */
   skipMigrations?: boolean;
   migrationsDirectory?: string;
   /** Inject a deterministic clock/logger destination for tests. */
@@ -52,7 +58,7 @@ export async function buildApp(options: BuildAppOptions): Promise<BuiltApp> {
       connectionTimeoutMs: config.DATABASE_CONNECTION_TIMEOUT_MS,
     });
 
-  if (!options.skipMigrations) {
+  if (!(options.skipMigrations ?? !config.RUN_MIGRATIONS_ON_BOOT)) {
     const migrations = await loadMigrations(options.migrationsDirectory ?? defaultMigrationsDirectory());
     await runMigrations(db, migrations, { advisoryLock: config.NODE_ENV !== 'test' });
   }
