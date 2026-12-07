@@ -73,6 +73,12 @@ preserving the zero-dependency root health baseline above.
 - `packages/common` (`@social/common`) — shared structured logger (`pino` with automatic redaction),
   standardized `AppError` / HTTP error envelope, liveness & readiness healthcheck helpers, and
   Zod-based configuration loader.
+- `packages/service-kit` (`@social/service-kit`) — the Fastify 5 server toolkit every service reuses:
+  app factory with request-id + redacting logger + standard error envelope, `/health`, `/ready`,
+  `/openapi.json` (OpenAPI 3.1 generated from Zod v4 schemas) and graceful shutdown.
+- `services/auth-user-service` (`@social/auth-user-service`, port `3001`, DB `auth_db`) — the auth &
+  user profile service: scrypt password hashing, JWT access/refresh tokens with rotation,
+  revocation and reuse detection, plus public/own profile endpoints.
 - `services/` — microservices added incrementally from Phase 1 onward.
 - `infra/docker-compose.yml` — local PostgreSQL 16 (Database-per-Service: `auth_db`, `graph_db`,
   `post_db`, `interact_db` with isolated roles via `infra/postgres/init-dbs.sh`) and Redis 7.
@@ -137,3 +143,98 @@ Reference documents:
 - [`sops/social-test-delivery-sop.md`](sops/social-test-delivery-sop.md) — the 6-step delivery
   SOP (Plan → Duyệt → Implement → Gate 0-token → PR/Merge → Xác nhận) with the forbidden zone
   and the Release Manager merge gate.
+
+## Shared Toolkit (`@social/service-kit`)
+
+`packages/service-kit` wraps Fastify 5 around `@social/common` so no service has to re-implement
+the cross-cutting concerns. Import it and you get:
+
+| Concern | Behaviour |
+| --- | --- |
+| **Server factory** | `createServer({ serviceName, port, … })` builds the app, body limit `16 KiB`, and exposes `listen()` / idempotent `close()`; `registerGracefulShutdown()` traps `SIGINT`/`SIGTERM`, drains once, and force-exits (`1`) on a second signal or after `SHUTDOWN_TIMEOUT_MS`. |
+| **Structured logging** | `pino` JSON with `service` on every line and `redact` (default `[REDACTED]`) for `password`, `passwordHash`, `password_hash`, `authorization`, `cookie`, `token`, `accessToken`, `refreshToken`, `secret`, plus `*.<field>` variants. Request bodies are never logged. |
+| **Request-ID** | Accepts `x-request-id` only when it matches `[A-Za-z0-9._-]{1,128}`; otherwise generates a UUID (never trusts the raw header). Echoes it in the response header, binds it to every log line (`requestId`) and to `ErrorEnvelope.error.requestId`. |
+| **Error handler** | Normalises `AppError` → its own status/code, `ZodError` (v4) → `400 VALIDATION_ERROR` with per-field `details`, Fastify 4xx → generic client message; every 5xx becomes `500 INTERNAL_ERROR` / `"Internal server error"` with **no stack, no driver text, no secret** (the full error only reaches the server log). |
+| **Zod v4 env config** | `serviceConfigSchema` (NODE_ENV, SERVICE_NAME, HOST, PORT, LOG_LEVEL, DATABASE_URL, pool/timeout knobs), `jwtConfigSchema` (secrets ≥ 32 chars, TTLs), `createServiceConfigSchema({ … })` to extend per service, and `loadServiceConfig()` → `ConfigError` listing field paths only (never values). |
+| **Standard endpoints** | `GET /health` (liveness), `GET /ready` (readiness — `200` when every dependency probe passes, `503` `degraded` with a per-dependency `checks` map otherwise), `GET /openapi.json` (OpenAPI **3.1.0**, generated with Zod v4's native `z.toJSONSchema()` — no `zod-to-json-schema`, no `@fastify/swagger`). |
+
+```ts
+import { createServer, registerGracefulShutdown } from '@social/service-kit';
+
+const server = createServer({
+  serviceName: 'my-service',
+  port: 3002,
+  readinessChecks: { postgres: async () => { await db.ping(); } },
+});
+registerGracefulShutdown(server, { timeoutMs: 10_000, logger: server.logger });
+await server.listen();
+```
+
+## auth-user-service (`:3001`, `auth_db`)
+
+`services/auth-user-service` owns the `auth_db` PostgreSQL database (Database-per-Service) and
+publishes the auth + profile API used by the gateway in Đợt 1b-ii.
+
+### API
+
+| Method & path | Auth | Description |
+| --- | --- | --- |
+| `POST /api/v1/auth/register` | — | Create the account and return `201` with a fresh token pair. Duplicate email/username → `409 CONFLICT`. |
+| `POST /api/v1/auth/login` | — | Log in with `identifier` (email **or** username) + password. Unknown user and wrong password return the same `401` message. |
+| `POST /api/v1/auth/refresh` | — | Rotate the refresh token: the presented token is revoked, a new pair in the **same family** is issued. Replaying an already-rotated token revokes the whole family → `401`. |
+| `POST /api/v1/auth/logout` | Bearer access | Revoke the session's token family (`{ "revoked": n }`); `allSessions: true` revokes every session. |
+| `GET /api/v1/users/me` | Bearer access | Own profile (includes `email`, never the password hash). |
+| `GET /api/v1/users/:idOrUsername` | — | Public profile by **UUID or username** (no email, no internal fields). |
+| `GET /health`, `GET /ready`, `GET /openapi.json` | — | Standard toolkit endpoints; `/ready` pings `auth_db`. |
+
+### Security model
+
+- **Passwords** — `scrypt` from `node:crypto` (`N=16384, r=8, p=1`, 16-byte random salt, 64-byte key),
+  stored as `scrypt$N$r$p$salt$hash` and compared with `timingSafeEqual`. No native build step.
+- **Tokens** — JWT HS256 via `jose`. Access token `900s` with `scope=access`; refresh token
+  `1 209 600s` (14 days) with `scope=refresh` and a `jti`. Different secrets per scope, and the
+  verifier checks the scope, so a refresh token can never authenticate a request.
+- **Rotation & reuse detection** — the database stores `sha256(refreshToken)` (never the token) with
+  `family_id` / `replaced_by_id`. A successful refresh atomically claims the row
+  (`revoked_at IS NULL`) and links the successor; a second use of the same token is treated as
+  reuse → the whole family is revoked (`revoked_reason = 'reuse_detected'`) and the caller gets `401`.
+- **No leakage** — `toPublicUser()` / `toPublicProfile()` are the only shapes crossing HTTP; the
+  logger redacts credentials, and tests assert the response and log streams contain no
+  `passwordHash`, `scrypt$` marker or token.
+
+### Migrations
+
+```bash
+npm run db:migrate:auth     # applies migrations/*.sql to AUTH_DATABASE_URL (advisory-locked)
+```
+
+`migrations/001_init_auth_schema.sql` is **idempotent** (`CREATE TABLE/INDEX IF NOT EXISTS`; no
+`DO $$` blocks, triggers or extensions) and the runner records each applied file in
+`schema_migrations` inside the same transaction, so replaying it (or booting several replicas) is
+safe. The service also runs pending migrations on boot unless `RUN_MIGRATIONS_ON_BOOT=false`.
+
+### Environment
+
+| Variable | Placeholder in `.env.example` | Purpose |
+| --- | --- | --- |
+| `AUTH_DATABASE_URL` | `postgresql://auth_svc:local_dev_auth_pass@localhost:5432/auth_db` | `auth_db` connection (the only DB this service touches) |
+| `AUTH_SERVICE_PORT` / `AUTH_SERVICE_HOST` / `AUTH_SERVICE_NAME` | `3001` / `0.0.0.0` / `auth-user-service` | Listen configuration |
+| `AUTH_SERVICE_BASE_URL` | `http://localhost:3001` | Public base URL (used by the gateway in 1b-ii) |
+| `AUTH_DATABASE_POOL_MAX` | `10` | Pool size |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | `change-me-local-dev-*` | HS256 secrets, **≥ 32 characters**, placeholders only |
+| `JWT_ACCESS_TTL_SECONDS` / `JWT_REFRESH_TTL_SECONDS` | `900` / `1209600` | Token lifetimes |
+
+The `AUTH_*` names are accepted as aliases of the generic toolkit names (`DATABASE_URL`, `PORT`,
+`HOST`, `SERVICE_NAME`, …), so the same `.env` serves the service and the toolkit.
+
+### Run & test
+
+```bash
+cp .env.example .env            # then replace the placeholders (never commit .env)
+npm run docker:up               # PostgreSQL 16 (auth_db + auth_svc) and Redis
+npm run db:migrate:auth         # idempotent migration
+npm run dev:auth                # :3001, /health /ready /openapi.json
+npm run test:all                # in-process tests (pg-mem + fastify.inject) — no DB needed
+AUTH_TEST_DATABASE_URL=postgresql://auth_svc:local_dev_auth_pass@localhost:5432/auth_db \
+  npm run test:auth:pg          # opt-in proof against real PostgreSQL (skipped when unset)
+```

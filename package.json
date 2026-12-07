@@ -23,6 +23,9 @@
     "build": "npm run build --workspaces --if-present",
     "test:workspaces": "npm run test --workspaces --if-present",
     "test:all": "npm test && npm run test:workspaces",
+    "db:migrate:auth": "npm run db:migrate --workspace @social/auth-user-service",
+    "dev:auth": "npm run dev --workspace @social/auth-user-service",
+    "test:auth:pg": "npm run test:pg --workspace @social/auth-user-service",
     "docker:up": "docker compose -f infra/docker-compose.yml up -d --wait",
     "docker:down": "docker compose -f infra/docker-compose.yml down",
     "docker:reset": "docker compose -f infra/docker-compose.yml down -v"
