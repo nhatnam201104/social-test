@@ -1,0 +1,27 @@
+{
+  "name": "@social/service-kit",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared Fastify 5 server toolkit: request-id, structured logging with redaction, standard error envelope, health/readiness and OpenAPI 3.1 endpoints.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prebuild": "npm --prefix ../.. run build --workspace @social/common",
+    "build": "tsc -p tsconfig.build.json",
+    "pretest": "npm --prefix ../.. run build --workspace @social/common",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/specs/*.spec.js"
+  },
+  "dependencies": {
+    "@social/common": "*",
+    "fastify": "^5.12.8",
+    "zod": "^4.6.7"
+  }
+}

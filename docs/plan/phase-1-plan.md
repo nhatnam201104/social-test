@@ -175,3 +175,4 @@ Bảng 8 đợt ở §4 là **plan tổng đã được chủ dự án duyệt**
 | Date (Asia/Ho_Chi_Minh) | Change | Author |
 | --- | --- | --- |
 | 2026-12-04 15:05 +07:00 | Tạo tài liệu: ghi lại plan 8 đợt đã duyệt, bảng service/port, DB-per-service, 5 quyết định, DoD, nợ TD-1/TD-2 | Microservice Engineer |
+| 2026-12-07 10:30 +07:00 | Đợt 1b-i: thêm toolkit dùng chung `packages/service-kit` (Fastify 5 factory, request-id, log redaction, error handler, `/health` `/ready` `/openapi.json`) và `services/auth-user-service` (:3001, `auth_db`: migration idempotent, scrypt, JWT rotation/revocation/reuse detection) — không sửa bảng 8 đợt, không đụng `api-gateway` (thuộc 1b-ii) | Microservice Engineer |
