@@ -15,8 +15,8 @@ import { registerGracefulShutdown, createServer } from '../src/server.js';
 import { buildTestServer } from './helpers.js';
 
 const VALID_JWT_ENV = {
-  JWT_ACCESS_SECRET: 'unit-test-access-secret-value-with-32-chars',
-  JWT_REFRESH_SECRET: 'unit-test-refresh-secret-value-with-32-chars',
+  JWT_ACCESS_SECRET: 'placeholder-unit-test-access-secret-32-chars',
+  JWT_REFRESH_SECRET: 'placeholder-unit-test-refresh-secret-32-chars',
 };
 
 describe('@social/service-kit config', () => {

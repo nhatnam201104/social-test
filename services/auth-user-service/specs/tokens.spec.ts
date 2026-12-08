@@ -64,8 +64,8 @@ describe('auth-user-service tokens (jose HS256)', () => {
     // With the same secret the scope claim is what rejects the swap.
     const sameSecret = new TokenService({
       config: testConfig({
-        JWT_ACCESS_SECRET: 'shared-secret-value-with-at-least-32-chars',
-        JWT_REFRESH_SECRET: 'shared-secret-value-with-at-least-32-chars',
+        JWT_ACCESS_SECRET: 'placeholder-shared-secret-value-at-least-32',
+        JWT_REFRESH_SECRET: 'placeholder-shared-secret-value-at-least-32',
       }),
     });
     const sharedRefresh = await sameSecret.issueRefreshToken(USER_ID);
@@ -80,7 +80,7 @@ describe('auth-user-service tokens (jose HS256)', () => {
     const access = await tokens.issueAccessToken(USER_ID);
 
     const foreign = new TokenService({
-      config: testConfig({ JWT_ACCESS_SECRET: 'another-access-secret-value-32-chars-xx' }),
+      config: testConfig({ JWT_ACCESS_SECRET: 'placeholder-another-access-secret-32-chars' }),
     });
     await assert.rejects(async () => foreign.verify(access.token, TOKEN_SCOPE.access), /signature/i);
 

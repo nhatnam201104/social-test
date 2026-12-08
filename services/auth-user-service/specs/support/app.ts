@@ -8,8 +8,8 @@ import { TokenService } from '../../src/domain/tokens.js';
 import type { Database } from '../../src/db/pool.js';
 import { createMigratedTestDatabase, type TestDatabase } from './database.js';
 
-export const TEST_ACCESS_SECRET = 'test-access-secret-value-must-be-32-chars';
-export const TEST_REFRESH_SECRET = 'test-refresh-secret-value-must-be-32-chars';
+export const TEST_ACCESS_SECRET = 'placeholder-test-access-secret-value-32-chars';
+export const TEST_REFRESH_SECRET = 'placeholder-test-refresh-secret-value-32-chars';
 
 export function testConfig(overrides: Partial<AuthServiceConfig> = {}): AuthServiceConfig {
   return {
@@ -100,7 +100,7 @@ export interface RegisteredUser {
   refreshToken: string;
 }
 
-export const VALID_PASSWORD = 'correct-horse-battery-staple';
+export const VALID_PASSWORD = 'placeholder-correct-horse-battery-staple';
 
 /** Register one account through the HTTP layer (the same path a client would take). */
 export async function registerUser(

@@ -161,7 +161,7 @@ describe('auth-user-service POST /api/v1/auth/login', () => {
     const wrongPassword = await harness.app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
-      payload: { identifier: 'alice', password: 'definitely-not-the-password' },
+      payload: { identifier: 'alice', password: 'placeholder-wrong-password-test' },
     });
     const unknownUser = await harness.app.inject({
       method: 'POST',
