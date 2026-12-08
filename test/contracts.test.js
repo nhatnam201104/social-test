@@ -680,5 +680,3 @@ describe('verifyContracts() — aggregate gate behaviour', () => {  it('turns RE
     }
   });
 });
-
-// probe: aws_secret_access_key = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
