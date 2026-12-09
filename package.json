@@ -25,6 +25,8 @@
     "test:all": "npm test && npm run test:workspaces",
     "db:migrate:auth": "npm run db:migrate --workspace @social/auth-user-service",
     "dev:auth": "npm run dev --workspace @social/auth-user-service",
+    "dev:gateway": "npm run dev --workspace @social/api-gateway",
+    "e2e:gateway": "node scripts/e2e-gateway.mjs",
     "test:auth:pg": "npm run test:pg --workspace @social/auth-user-service",
     "docker:up": "docker compose -f infra/docker-compose.yml up -d --wait",
     "docker:down": "docker compose -f infra/docker-compose.yml down",
