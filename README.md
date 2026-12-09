@@ -238,3 +238,51 @@ npm run test:all                # in-process tests (pg-mem + fastify.inject) —
 AUTH_TEST_DATABASE_URL=postgresql://auth_svc:local_dev_auth_pass@localhost:5432/auth_db \
   npm run test:auth:pg          # opt-in proof against real PostgreSQL (skipped when unset)
 ```
+
+## api-gateway (`:3000`, Redis `:6379`)
+
+`services/api-gateway` is the single public entry point for `social-test` (Đợt 1b-ii), built on
+`@social/common` and `@social/service-kit`. It owns no PostgreSQL database; it verifies JWT access
+tokens, enforces Redis-backed fixed-window rate limits, strips spoofed client identity headers and
+proxies authenticated and public requests to upstream microservices.
+
+### Routing & Security
+
+| Method & path | Auth (gateway) | Rate-limit scope | Upstream |
+| --- | --- | --- | --- |
+| `POST /api/v1/auth/register` | Public | `ip` | `auth-user-service` (`:3001`) |
+| `POST /api/v1/auth/login` | Public | `ip` | `auth-user-service` (`:3001`) |
+| `POST /api/v1/auth/refresh` | Public | `ip` | `auth-user-service` (`:3001`) |
+| `POST /api/v1/auth/logout` | Bearer JWT (`scope=access`) | `user` (fallback `ip` on 401) | `auth-user-service` (`:3001`) |
+| `GET /api/v1/users/me` | Bearer JWT (`scope=access`) | `user` (fallback `ip` on 401) | `auth-user-service` (`:3001`) |
+| `GET /api/v1/users/:idOrUsername` | Public (`me` variants protected) | `ip` | `auth-user-service` (`:3001`) |
+| `GET /health`, `GET /ready`, `GET /openapi.json` | — | Exempt | Gateway local (`/ready` checks Redis + `auth-user-service`) |
+
+- **Header sanitization (ADR-0002)** — an unconditional `onRequest` hook strips every client-supplied
+  `x-user-*` and `x-internal-*` header (case-insensitive) on all routes. Only after HS256 JWT
+  verification succeeds (`scope=access`, `iss`, `aud`, `exp`, `sub`, `jti`) does the gateway attach
+  trusted `x-user-id`, `x-user-roles` and `x-internal-request: true` headers from verified claims.
+- **Redis rate limit (ADR-0003)** — atomic Lua fixed-window counter (`INCR` + `PEXPIRE` + `PTTL`)
+  under the `social:ratelimit:{scope}:{identifier}` namespace. Emits `X-RateLimit-Limit`,
+  `X-RateLimit-Remaining`, `X-RateLimit-Reset` on `/api/v1/*`, returning `429` (`RATE_LIMITED`
+  `ErrorEnvelope`) with `Retry-After` when exceeded. Defaults to ADR-0003 controlled `fail-open`
+  with warning log and degraded counter when Redis is unreachable (configurable to `fail-closed`
+  returning `503`).
+- **Upstream proxy** — uses Node's built-in `fetch` with configurable timeout (`UPSTREAM_TIMEOUT_MS`),
+  propagates `x-request-id`, filters hop-by-hop headers, guards against origin escapes and maps
+  upstream outages to `503 SERVICE_UNAVAILABLE`.
+
+### Run & E2E verification
+
+```bash
+npm run docker:up       # PostgreSQL 16 + Redis 7
+npm run db:migrate:auth # idempotent auth_db migrations
+npm run dev:auth        # auth-user-service on :3001
+npm run dev:gateway     # api-gateway on :3000
+npm run e2e:gateway     # 12-step live E2E suite through :3000 (including Redis 429)
+```
+
+In GitHub Actions, the `e2e-gateway` job in `.github/workflows/ci-workspaces.yml` runs the full
+live stack and uploads `e2e-gateway-evidence` (`e2e-gateway-evidence.mp4` + `e2e-gateway-log.txt`)
+as a CI artifact.
+

@@ -144,3 +144,132 @@ jobs:
           leftover="$(docker volume ls -q --filter label=com.docker.compose.project=infra || true)"
           if [ -n "$leftover" ]; then echo "::error::leftover volumes: $leftover"; exit 1; fi
           echo "compose runtime teardown clean"
+
+  e2e-gateway:
+    name: E2E Gateway (PostgreSQL + Redis + Video)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.x'
+          cache: npm
+
+      - name: Install dependencies and build workspaces
+        run: |
+          set -eu
+          npm ci
+          npm run build
+
+      - name: Install video recording tools (Xvfb, xterm, ffmpeg)
+        run: |
+          set -eu
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xterm fonts-dejavu-core ffmpeg
+
+      - name: Start PostgreSQL and Redis via Docker Compose
+        run: docker compose -f infra/docker-compose.yml up -d --wait
+
+      - name: Run auth-user-service migrations on auth_db
+        env:
+          AUTH_DATABASE_URL: postgresql://auth_svc:local_dev_auth_pass@127.0.0.1:5432/auth_db
+          JWT_ACCESS_SECRET: placeholder-ci-e2e-access-secret-0123456789abcdef
+          JWT_REFRESH_SECRET: placeholder-ci-e2e-refresh-secret-0123456789abcdef
+        run: npm run db:migrate:auth
+
+      - name: Start live auth-user-service (:3001) and api-gateway (:3000) and record E2E evidence
+        env:
+          NODE_ENV: test
+          LOG_LEVEL: info
+          AUTH_SERVICE_HOST: 127.0.0.1
+          AUTH_SERVICE_PORT: '3001'
+          AUTH_DATABASE_URL: postgresql://auth_svc:local_dev_auth_pass@127.0.0.1:5432/auth_db
+          RUN_MIGRATIONS_ON_BOOT: 'false'
+          API_GATEWAY_HOST: 127.0.0.1
+          API_GATEWAY_PORT: '3000'
+          AUTH_SERVICE_URL: http://127.0.0.1:3001
+          REDIS_URL: redis://127.0.0.1:6379
+          JWT_ISSUER: social-test
+          JWT_AUDIENCE: social-test-api
+          JWT_ACCESS_SECRET: placeholder-ci-e2e-access-secret-0123456789abcdef
+          JWT_REFRESH_SECRET: placeholder-ci-e2e-refresh-secret-0123456789abcdef
+          RATE_LIMIT_WINDOW_MS: '60000'
+          RATE_LIMIT_MAX: '15'
+          RATE_LIMIT_FAILURE_MODE: fail-open
+          GATEWAY_URL: http://127.0.0.1:3000
+          E2E_SLOW_MS: '450'
+        run: |
+          set -euo pipefail
+          mkdir -p e2e-artifacts
+
+          node --enable-source-maps services/auth-user-service/dist/server.js > e2e-artifacts/auth-user-service.log 2>&1 &
+          AUTH_PID=$!
+
+          node --enable-source-maps services/api-gateway/dist/server.js > e2e-artifacts/api-gateway.log 2>&1 &
+          GW_PID=$!
+
+          stop_services() {
+            kill -TERM "$GW_PID" "$AUTH_PID" 2>/dev/null || true
+            wait "$GW_PID" "$AUTH_PID" 2>/dev/null || true
+          }
+          trap stop_services EXIT
+
+          echo "Waiting for auth-user-service (:3001/ready)..."
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3001/ready >/dev/null 2>&1; then
+              echo "auth-user-service is ready"
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3001/ready
+
+          echo "Waiting for api-gateway (:3000/ready)..."
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/ready >/dev/null 2>&1; then
+              echo "api-gateway is ready"
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3000/ready
+
+          bash scripts/record-e2e-video.sh \
+            e2e-artifacts/e2e-gateway-evidence.mp4 \
+            e2e-artifacts/e2e-gateway-log.txt
+
+      - name: Dump service logs on failure
+        if: failure()
+        run: |
+          echo "=== auth-user-service.log ==="
+          cat e2e-artifacts/auth-user-service.log 2>/dev/null || true
+          echo "=== api-gateway.log ==="
+          cat e2e-artifacts/api-gateway.log 2>/dev/null || true
+          docker compose -f infra/docker-compose.yml logs --no-color --tail 100 || true
+
+      - name: Upload E2E evidence video and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-gateway-evidence
+          path: |
+            e2e-artifacts/e2e-gateway-evidence.mp4
+            e2e-artifacts/e2e-gateway-log.txt
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Tear down Docker Compose stack cleanly
+        if: always()
+        run: |
+          set -eu
+          docker compose -f infra/docker-compose.yml down -v
+          [ -z "$(docker compose -f infra/docker-compose.yml ps -a -q)" ]
+          leftover="$(docker volume ls -q --filter label=com.docker.compose.project=infra || true)"
+          if [ -n "$leftover" ]; then echo "::error::leftover volumes: $leftover"; exit 1; fi
+          echo "e2e-gateway compose teardown clean"
+

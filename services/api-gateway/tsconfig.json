@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@social/common": ["../../packages/common/src/index.ts"],
+      "@social/service-kit": ["../../packages/service-kit/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "specs/**/*.ts"]
+}
