@@ -1,0 +1,31 @@
+{
+  "name": "@social/social-graph-service",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Social graph microservice (port 3002, PostgreSQL graph_db, role graph_svc): idempotent follow/unfollow, keyset cursor pagination, Redis follow-stats cache and a transactional outbox publishing user.followed / user.unfollowed on the Redis Stream social:events:v1.",
+  "type": "module",
+  "main": "./dist/server.js",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prebuild": "npm --prefix ../.. run build --workspace @social/common --workspace @social/service-kit",
+    "build": "tsc -p tsconfig.build.json",
+    "pretest": "npm --prefix ../.. run build --workspace @social/common --workspace @social/service-kit",
+    "test": "tsc -p tsconfig.test.json && node --test dist-test/specs/*.spec.js",
+    "test:pg": "tsc -p tsconfig.test.json && node --test dist-test/specs/real-postgres.spec.js",
+    "db:migrate": "npm run build --silent && node dist/db/migrate-cli.js",
+    "dev": "npm run build --silent && node --enable-source-maps dist/server.js",
+    "start": "node --enable-source-maps dist/server.js"
+  },
+  "dependencies": {
+    "@social/common": "*",
+    "@social/service-kit": "*",
+    "fastify": "^5.12.8",
+    "ioredis": "^6.1.1",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.5",
+    "pg-mem": "^3.0.14"
+  }
+}

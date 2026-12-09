@@ -54,6 +54,15 @@ export async function buildGatewayApp(options: BuildGatewayAppOptions): Promise<
     ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
   });
 
+  // social-graph-service (:3002) — same proxy implementation, so header stripping, request-id
+  // propagation, origin escape guards and 503 mapping are identical by construction.
+  const graphProxy = new UpstreamProxy({
+    upstreamBaseUrl: config.GRAPH_SERVICE_URL,
+    upstreamName: 'social-graph-service',
+    timeoutMs: config.UPSTREAM_TIMEOUT_MS,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+  });
+
   // Create server first so its redacting logger is available to the Redis client if we own it.
   let rateLimitStore: RateLimitStore | undefined = options.rateLimitStore;
 
@@ -120,6 +129,7 @@ export async function buildGatewayApp(options: BuildGatewayAppOptions): Promise<
     async (instance: FastifyInstance) => {
       registerGatewayRoutes(instance, {
         authProxy,
+        graphProxy,
         tokenVerifier,
         rateLimiter,
       });
