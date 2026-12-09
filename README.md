@@ -286,3 +286,78 @@ In GitHub Actions, the `e2e-gateway` job in `.github/workflows/ci-workspaces.yml
 live stack and uploads `e2e-gateway-evidence` (`e2e-gateway-evidence.mp4` + `e2e-gateway-log.txt`)
 as a CI artifact.
 
+
+## social-graph-service (`:3002`, `graph_db`)
+
+`services/social-graph-service` is the social graph of `social-test` (Đợt 2): it owns the directed
+`follows` edges of `graph_db` (role `graph_svc`, Database-per-Service per ADR-0001), caches the
+follower/following counters in Redis and publishes `user.followed` / `user.unfollowed` on the Redis
+Stream `social:events:v1` through a transactional outbox (ADR-0003). It is built on `@social/common`
+and `@social/service-kit`, exactly like `auth-user-service`.
+
+### API
+
+| Method & path | Auth | Success | Notes |
+| --- | --- | --- | --- |
+| `POST /api/v1/follows` | ✅ `x-user-id` | `201` new / `200` replay | Body `{ "followeeId": "<uuid>" }`; follower is the trusted `x-user-id`. Idempotent: a replay returns the same record and emits **no** second event. |
+| `DELETE /api/v1/follows/:followeeId` | ✅ | `204` | Unfollow idempotent: a missing edge is still `204` and emits nothing. |
+| `GET /api/v1/users/:userId/followers` | ✅ | `200` `PaginatedResponse<FollowUser>` | Keyset `(created_at DESC, follower_id DESC)`, `limit` 1–100 (default 20). |
+| `GET /api/v1/users/:userId/following` | ✅ | `200` `PaginatedResponse<FollowUser>` | Keyset `(created_at DESC, followee_id DESC)`. |
+| `GET /api/v1/users/:userId/follow-stats` | ✅ | `200` `{ followers, following }` | Redis cache first (`social:graph:follow-stats:<userId>`), database fallback. |
+| `GET /health`, `GET /ready`, `GET /openapi.json` | — | `200` / `503` | `/ready` checks the real `graph_db` **and** Redis; OpenAPI 3.1 is generated from the Zod schemas. |
+
+`/api/v1/follows` through the gateway (`:3000`) is JWT-protected, rate limited per user and forwards
+trusted `x-user-id` / `x-user-roles` / `x-internal-request` headers (ADR-0002). The graph service
+never verifies a JWT itself.
+
+### Errors & invariants
+
+- Self-follow (`followerId == followeeId`) ⇒ `400 BAD_REQUEST` (also blocked by a DB `CHECK`).
+- Unknown `followeeId` ⇒ `404 NOT_FOUND`, verified over **HTTP** against `auth-user-service`
+  (`GET /api/v1/users/:id`) — never by a cross-database join. Upstream unreachable/5xx ⇒
+  `503 SERVICE_UNAVAILABLE`.
+- Missing `x-user-id` on any business route ⇒ `401 UNAUTHORIZED`.
+- `:userId` is a **UUID** only; the `me` alias answers `400 VALIDATION_ERROR` (`400`/`404` for a
+  malformed path, per the router). All errors use the shared `ErrorEnvelope`.
+- Redis failures **fail open** (ADR-0003 §2): `follow-stats` counts from `graph_db` and logs a
+  `warn`; the cache is invalidated on every real follow/unfollow and bounded by a TTL.
+
+### Events (`social:events:v1`)
+
+Both events follow `docs/contracts/events-v1.schema.json` 100 %: `eventId`, `eventType`, `version`,
+`occurredAt`, `requestId`, `producer` (`social-graph-service`) and `payload`.
+
+| Event | Payload |
+| --- | --- |
+| `user.followed` | `{ followId, followerId, followeeId, followedAt }` |
+| `user.unfollowed` | `{ followerId, followeeId, unfollowedAt }` |
+
+The `outbox_events` row is written in the **same transaction** as the `follows` row, so a committed
+follow always has its event. The relay `XADD`s (`MAXLEN ~ 100000`) and stamps `published_at` only
+after the write succeeds; a Redis outage therefore delays an event instead of losing it, and
+consumers dedupe on `eventId` (`processed_events`).
+
+### Migrations & environment
+
+```bash
+npm run db:migrate:graph   # idempotent graph_db migrations (advisory lock 0x47525048)
+npm run dev:graph          # social-graph-service on :3002
+npm run dev:gateway        # api-gateway on :3000 (proxies /api/v1/follows & /api/v1/users/:id/*)
+```
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GRAPH_DATABASE_URL` | — | `graph_db` DSN (role `graph_svc`); the only database this service touches. |
+| `REDIS_URL` | — | Cache + Redis Streams. |
+| `AUTH_SERVICE_URL` | `http://localhost:3001` | Existence probe for `followeeId` (no cross-DB join). |
+| `GRAPH_FOLLOW_STATS_CACHE_TTL_SECONDS` | `30` | `follow-stats` cache TTL (`0` disables caching). |
+| `OUTBOX_RELAY_ENABLED` / `OUTBOX_POLL_INTERVAL_MS` / `OUTBOX_BATCH_SIZE` | `true` / `1000` / `100` | Outbox relay tuning. |
+| `GRAPH_SERVICE_URL` | `http://localhost:3002` | Gateway → graph service upstream. |
+
+### Run & test
+
+```bash
+npm run test:all                                    # unit + integration (pg-mem, no DB/Redis needed)
+GRAPH_TEST_DATABASE_URL=postgresql://graph_svc:local_dev_graph_pass@localhost:5432/graph_db \
+  npm run test:graph:pg                             # opt-in proof against real PostgreSQL 16
+```

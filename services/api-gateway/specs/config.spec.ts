@@ -46,6 +46,7 @@ describe('api-gateway configuration', () => {
     assert.equal(config.PORT, 3000);
     assert.equal(config.SHUTDOWN_TIMEOUT_MS, 8000);
     assert.equal(config.AUTH_SERVICE_URL, 'http://localhost:3001');
+    assert.equal(config.GRAPH_SERVICE_URL, 'http://localhost:3002');
     assert.equal(config.REDIS_URL, 'redis://localhost:6379');
     assert.equal(config.JWT_ISSUER, 'social-test');
     assert.equal(config.JWT_AUDIENCE, 'social-test-api');
@@ -118,6 +119,55 @@ describe('api-gateway configuration', () => {
     );
   });
 
+  it('resolves GRAPH_SERVICE_URL from the canonical key, the alias, or its default', () => {
+    const withCanonical = loadGatewayConfig({
+      REDIS_URL: 'redis://localhost:6379',
+      JWT_ACCESS_SECRET: TEST_ACCESS_SECRET,
+      GRAPH_SERVICE_URL: 'http://graph.internal:3002///',
+    });
+    assert.equal(withCanonical.GRAPH_SERVICE_URL, 'http://graph.internal:3002');
+
+    const withAlias = normalizeGatewayEnv({
+      GRAPH_SERVICE_URL: 'http://canonical.internal:3002',
+      GRAPH_SERVICE_BASE_URL: 'http://alias.internal:3002',
+    });
+    assert.equal(withAlias.GRAPH_SERVICE_URL, 'http://canonical.internal:3002');
+
+    const aliasOnly = loadGatewayConfig(
+      normalizeGatewayEnv({
+        REDIS_URL: 'redis://localhost:6379',
+        JWT_ACCESS_SECRET: TEST_ACCESS_SECRET,
+        GRAPH_SERVICE_BASE_URL: 'http://alias.internal:3002',
+      }),
+    );
+    assert.equal(aliasOnly.GRAPH_SERVICE_URL, 'http://alias.internal:3002');
+
+    // Default keeps `npm run dev:gateway` working with no graph-specific env at all.
+    const defaulted = loadGatewayConfig({
+      REDIS_URL: 'redis://localhost:6379',
+      JWT_ACCESS_SECRET: TEST_ACCESS_SECRET,
+    });
+    assert.equal(defaulted.GRAPH_SERVICE_URL, 'http://localhost:3002');
+  });
+
+  it('rejects a GRAPH_SERVICE_URL that is not an absolute HTTP(S) URL', () => {
+    for (const invalid of ['ftp://graph.local:3002', 'graph-service:3002', 'http://', '']) {
+      assert.throws(
+        () =>
+          loadGatewayConfig({
+            REDIS_URL: 'redis://localhost:6379',
+            JWT_ACCESS_SECRET: TEST_ACCESS_SECRET,
+            GRAPH_SERVICE_URL: invalid,
+          }),
+        (err: unknown) => {
+          assert.ok(err instanceof ConfigError, `"${invalid}" must be rejected`);
+          assert.match(err.message, /GRAPH_SERVICE_URL/);
+          return true;
+        },
+      );
+    }
+  });
+
   it('rejects short JWT_ACCESS_SECRET without leaking its value in ConfigError', () => {
     const shortSecret = 'placeholder-too-short';
     assert.throws(
@@ -158,6 +208,7 @@ describe('api-gateway configuration', () => {
     assert.equal(config.SERVICE_NAME, 'api-gateway');
     assert.equal(config.PORT, 3000);
     assert.equal(config.AUTH_SERVICE_URL, 'http://localhost:3001');
+    assert.equal(config.GRAPH_SERVICE_URL, 'http://localhost:3002');
     assert.equal(config.REDIS_URL, 'redis://localhost:6379');
     assert.equal(config.RATE_LIMIT_WINDOW_MS, 60_000);
     assert.equal(config.RATE_LIMIT_MAX, 60);

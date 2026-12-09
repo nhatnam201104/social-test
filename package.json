@@ -28,6 +28,9 @@
     "dev:gateway": "npm run dev --workspace @social/api-gateway",
     "e2e:gateway": "node scripts/e2e-gateway.mjs",
     "test:auth:pg": "npm run test:pg --workspace @social/auth-user-service",
+    "db:migrate:graph": "npm run db:migrate --workspace @social/social-graph-service",
+    "dev:graph": "npm run dev --workspace @social/social-graph-service",
+    "test:graph:pg": "npm run test:pg --workspace @social/social-graph-service",
     "docker:up": "docker compose -f infra/docker-compose.yml up -d --wait",
     "docker:down": "docker compose -f infra/docker-compose.yml down",
     "docker:reset": "docker compose -f infra/docker-compose.yml down -v"

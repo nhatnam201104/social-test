@@ -63,6 +63,8 @@ export const gatewayConfigSchema = createServiceConfigSchema({
   SERVICE_NAME: z.string().trim().min(1).default('api-gateway'),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   AUTH_SERVICE_URL: httpUrlSchema.default('http://localhost:3001'),
+  /** social-graph-service (:3002) — follow/unfollow, follower lists and follow counters. */
+  GRAPH_SERVICE_URL: httpUrlSchema.default('http://localhost:3002'),
   REDIS_URL: redisUrlSchema,
   JWT_ACCESS_SECRET: jwtConfigSchema.shape.JWT_ACCESS_SECRET,
   JWT_ISSUER: jwtConfigSchema.shape.JWT_ISSUER,
@@ -92,6 +94,7 @@ const GATEWAY_ENV_ALIASES: readonly [generic: string, alias: string][] = [
   ['PORT', 'API_GATEWAY_PORT'],
   ['SHUTDOWN_TIMEOUT_MS', 'API_GATEWAY_SHUTDOWN_TIMEOUT_MS'],
   ['AUTH_SERVICE_URL', 'AUTH_SERVICE_BASE_URL'],
+  ['GRAPH_SERVICE_URL', 'GRAPH_SERVICE_BASE_URL'],
 ];
 
 /** Copy gateway-specific env aliases onto their canonical names without overwriting explicit keys. */

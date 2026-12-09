@@ -21,6 +21,7 @@ export function createTestGatewayConfig(
     LOG_LEVEL: 'info',
     API_GATEWAY_PORT: '3000',
     AUTH_SERVICE_URL: 'http://auth-upstream.local:3001',
+    GRAPH_SERVICE_URL: 'http://graph-upstream.local:3002',
     REDIS_URL: 'redis://localhost:6379',
     JWT_ACCESS_SECRET: TEST_ACCESS_SECRET,
     JWT_ISSUER: TEST_ISSUER,
@@ -81,6 +82,8 @@ export async function mintTestJwt(options: MintJwtOptions = {}): Promise<string>
 export interface CapturedUpstreamRequest {
   method: string;
   url: string;
+  /** Upstream origin (`http://host:port`) — distinguishes auth-user-service from social-graph-service. */
+  origin: string;
   pathname: string;
   search: string;
   headers: Record<string, string>;
@@ -149,6 +152,7 @@ export function createStubUpstream(): StubUpstream {
     const captured: CapturedUpstreamRequest = {
       method,
       url: parsedUrl.toString(),
+      origin: parsedUrl.origin,
       pathname: parsedUrl.pathname,
       search: parsedUrl.search,
       headers: headersMap,
